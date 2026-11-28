@@ -53,14 +53,14 @@ function scoreToRiskName(score) {
   return RISK.UNCERTAIN;
 }
 
-function simulate(componentId, changeType) {
+function simulate(componentId, changeType, graph = adj) {
   // ---- Validation ----
   if (!componentId) throw new Error("Missing componentId");
   if (!changeType) throw new Error("Missing changeType");
   if (!VALID_CHANGE_TYPES.has(changeType)) {
     throw new Error(`Invalid changeType: ${changeType}`);
   }
-  if (!adj.has(componentId)) {
+  if (!graph.has(componentId)) {
     throw new Error("Component not found");
   }
 
@@ -82,7 +82,7 @@ function simulate(componentId, changeType) {
     const current = queue[head++];
     const currentRisk = bestRisk.get(current);
     const isRoot = current === componentId;
-    const edges = adj.get(current) || [];
+    const edges = graph.get(current) || [];
 
     for (const edge of edges) {
       if (edge.to === componentId) continue;  // never re-enqueue root
@@ -130,3 +130,4 @@ function simulate(componentId, changeType) {
 }
 
 module.exports = simulate;
+module.exports.validChangeTypes = VALID_CHANGE_TYPES;
