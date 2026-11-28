@@ -7,6 +7,8 @@ const {
     changes,
     rules
 } = require("./services/loadData");
+const { validateData } = require("./services/validateData");
+const { getMitigation } = require("./services/mitigation");
 const app = express();
 app.use(cors());
 app.use(express.json());
@@ -17,10 +19,6 @@ console.log(changes.length);
 console.log(rules.length);
 
 // This part is for the different components of our project
-app.get("/components", (req, res) => {
-    res.status(200).json(components);
-});
-
 app.get("/dependencies", (req, res) => {
     res.status(200).json(dependencies);
 });
@@ -106,6 +104,21 @@ app.get("/components", (req, res) => {
     }
 
     res.status(200).json(data);
+});
+app.get("/validate", (req, res) => {
+    res.json(validateData());
+});
+app.get("/components", (req, res) => {
+    res.status(200).json(components);
+});
+app.get("/changes/:id/mitigation", (req, res) => {
+    const change = changes.find(c => c.change_id === req.params.id);
+
+    if (!change) {
+        return res.status(404).json({ msg: "Change not found" });
+    }
+
+    res.json(getMitigation(change));
 });
 app.listen(4000, () => {
     console.log("Server is running");
