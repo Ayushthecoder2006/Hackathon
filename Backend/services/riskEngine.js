@@ -2,7 +2,6 @@
 // Modified BFS + risk relaxation. Exports simulate(componentId, changeType).
 
 const adj = require("./graph");
-
 const RISK = { HIGH: "High", DEGRADED: "Degraded", UNCERTAIN: "Uncertain" };
 const RISK_SCORE = { High: 3, Degraded: 2, Uncertain: 1 };
 
@@ -27,13 +26,15 @@ const VALID_EVIDENCE = new Set(["Confirmed", "Observed", "Inferred"]);
 
 // R4: edge → risk name. Check Uncertain conditions first.
 function edgeRisk(edge) {
+  const evidence = edge.effectiveEvidence ?? edge.evidence;
+
   const hasStrongEvidence =
-    edge.evidence === "Confirmed" || edge.evidence === "Observed";
+    evidence === "Confirmed" || evidence === "Observed";
 
   if (!VALID_STRENGTHS.has(edge.strength)) return RISK.UNCERTAIN;
-  if (!VALID_EVIDENCE.has(edge.evidence)) return RISK.UNCERTAIN;
+  if (!VALID_EVIDENCE.has(evidence)) return RISK.UNCERTAIN;
   if (edge.strength === "Unknown") return RISK.UNCERTAIN;
-  if (!hasStrongEvidence) return RISK.UNCERTAIN; // Inferred
+  if (!hasStrongEvidence) return RISK.UNCERTAIN; // Inferred (or still Inferred after telemetry)
 
   if (edge.strength === "Hard") return RISK.HIGH;
   if (edge.strength === "Soft") return RISK.DEGRADED;
