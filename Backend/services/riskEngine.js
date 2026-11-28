@@ -2,6 +2,16 @@
 // Modified BFS + risk relaxation. Exports simulate(componentId, changeType).
 
 const adj = require("./graph");
+const { telemetry } = require("./loadData");
+
+// Telemetry enrichment: a (provider, consumer) pair is "observed" if we've seen
+// at least one successful call (OK or Retry). Timeout = not confirmed.
+const telemetryConfirmed = new Set();
+for (const t of telemetry) {
+  if (t.status === "OK" || t.status === "Retry") {
+    telemetryConfirmed.add(`${t.provider_id}->${t.consumer_id}`);
+  }
+}
 
 const RISK = { HIGH: "High", DEGRADED: "Degraded", UNCERTAIN: "Uncertain" };
 const RISK_SCORE = { High: 3, Degraded: 2, Uncertain: 1 };
@@ -27,13 +37,20 @@ const VALID_EVIDENCE = new Set(["Confirmed", "Observed", "Inferred"]);
 
 // R4: edge → risk name. Check Uncertain conditions first.
 function edgeRisk(edge) {
+  // Telemetry enrichment: upgrade Inferred → Observed if we've seen real calls
+  let evidence = edge.evidence;
+  if (evidence === "Inferred" &&
+      telemetryConfirmed.has(`${edge.from}->${edge.to}`)) {
+    evidence = "Observed";
+  }
+
   const hasStrongEvidence =
-    edge.evidence === "Confirmed" || edge.evidence === "Observed";
+    evidence === "Confirmed" || evidence === "Observed";
 
   if (!VALID_STRENGTHS.has(edge.strength)) return RISK.UNCERTAIN;
-  if (!VALID_EVIDENCE.has(edge.evidence)) return RISK.UNCERTAIN;
+  if (!VALID_EVIDENCE.has(evidence)) return RISK.UNCERTAIN;
   if (edge.strength === "Unknown") return RISK.UNCERTAIN;
-  if (!hasStrongEvidence) return RISK.UNCERTAIN; // Inferred
+  if (!hasStrongEvidence) return RISK.UNCERTAIN; // Inferred (or still Inferred after telemetry)
 
   if (edge.strength === "Hard") return RISK.HIGH;
   if (edge.strength === "Soft") return RISK.DEGRADED;

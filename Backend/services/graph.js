@@ -23,6 +23,7 @@ for (const e of dependencies) {
   }
 
   adj.get(provider).push({
+    from: provider, 
     to: consumer,
     contract: e.contract_type,
     strength: e.strength,
