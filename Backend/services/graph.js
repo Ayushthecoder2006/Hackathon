@@ -1,35 +1,39 @@
-// services/graph.js — reverse adjacency Map: provider → [consumers]
-// R1: Excel says consumer→provider; impact flows provider→consumer.
+const demoData = require("./loaddata");
 
-const { components, dependencies } = require("./loadData");
+function buildGraph({ components, dependencies, telemetry = [] }) {
+    const adj = new Map(components.map(component => [component.component_id, []]));
+    const observedPairs = new Set(telemetry
+        .filter(row => row.status === "OK" || row.status === "Retry")
+        .map(row => JSON.stringify([row.provider_id, row.consumer_id])));
 
-const adj = new Map();
+    // Reverse dependency rows so impact travels from provider to consumer.
+    for (const edge of dependencies) {
+        const provider = edge.provider_id;
+        const consumer = edge.consumer_id;
 
-// Init all 60 components (even with no outgoing edges)
-for (const c of components) {
-  adj.set(c.component_id, []);
+        if (!adj.has(provider)) {
+            throw new Error(`Unknown provider component: ${provider}`);
+        }
+        if (!adj.has(consumer)) {
+            throw new Error(`Unknown consumer component: ${consumer}`);
+        }
+
+        // Keep the original evidence while recording corroboration from this dataset.
+        const corroborated = edge.evidence === "Inferred" &&
+            observedPairs.has(JSON.stringify([provider, consumer]));
+        adj.get(provider).push({
+            from: provider,
+            to: consumer,
+            contract: edge.contract_type,
+            strength: edge.strength,
+            evidence: edge.evidence,
+            effectiveEvidence: corroborated ? "Observed" : edge.evidence,
+            edgeId: edge.edge_id
+        });
+    }
+
+    return adj;
 }
 
-// Fill edges (reversed: provider → consumer)
-for (const e of dependencies) {
-  const provider = e.provider_id;
-  const consumer = e.consumer_id;
-
-  if (!adj.has(provider)) {
-    throw new Error(`Unknown provider component: ${provider}`);
-  }
-  if (!adj.has(consumer)) {
-    throw new Error(`Unknown consumer component: ${consumer}`);
-  }
-
-  adj.get(provider).push({
-    from: provider, 
-    to: consumer,
-    contract: e.contract_type,
-    strength: e.strength,
-    evidence: e.evidence,
-    edgeId: e.edge_id,
-  });
-}
-
-module.exports = adj;
+module.exports = buildGraph(demoData);
+module.exports.buildGraph = buildGraph;

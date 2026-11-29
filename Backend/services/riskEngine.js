@@ -2,17 +2,6 @@
 // Modified BFS + risk relaxation. Exports simulate(componentId, changeType).
 
 const adj = require("./graph");
-const { telemetry } = require("./loadData");
-
-// Telemetry enrichment: a (provider, consumer) pair is "observed" if we've seen
-// at least one successful call (OK or Retry). Timeout = not confirmed.
-const telemetryConfirmed = new Set();
-for (const t of telemetry) {
-  if (t.status === "OK" || t.status === "Retry") {
-    telemetryConfirmed.add(`${t.provider_id}->${t.consumer_id}`);
-  }
-}
-
 const RISK = { HIGH: "High", DEGRADED: "Degraded", UNCERTAIN: "Uncertain" };
 const RISK_SCORE = { High: 3, Degraded: 2, Uncertain: 1 };
 
@@ -37,12 +26,7 @@ const VALID_EVIDENCE = new Set(["Confirmed", "Observed", "Inferred"]);
 
 // R4: edge → risk name. Check Uncertain conditions first.
 function edgeRisk(edge) {
-  // Telemetry enrichment: upgrade Inferred → Observed if we've seen real calls
-  let evidence = edge.evidence;
-  if (evidence === "Inferred" &&
-      telemetryConfirmed.has(`${edge.from}->${edge.to}`)) {
-    evidence = "Observed";
-  }
+  const evidence = edge.effectiveEvidence ?? edge.evidence;
 
   const hasStrongEvidence =
     evidence === "Confirmed" || evidence === "Observed";
@@ -70,14 +54,14 @@ function scoreToRiskName(score) {
   return RISK.UNCERTAIN;
 }
 
-function simulate(componentId, changeType) {
+function simulate(componentId, changeType, graph = adj) {
   // ---- Validation ----
   if (!componentId) throw new Error("Missing componentId");
   if (!changeType) throw new Error("Missing changeType");
   if (!VALID_CHANGE_TYPES.has(changeType)) {
     throw new Error(`Invalid changeType: ${changeType}`);
   }
-  if (!adj.has(componentId)) {
+  if (!graph.has(componentId)) {
     throw new Error("Component not found");
   }
 
@@ -99,7 +83,7 @@ function simulate(componentId, changeType) {
     const current = queue[head++];
     const currentRisk = bestRisk.get(current);
     const isRoot = current === componentId;
-    const edges = adj.get(current) || [];
+    const edges = graph.get(current) || [];
 
     for (const edge of edges) {
       if (edge.to === componentId) continue;  // never re-enqueue root
@@ -147,3 +131,4 @@ function simulate(componentId, changeType) {
 }
 
 module.exports = simulate;
+module.exports.validChangeTypes = VALID_CHANGE_TYPES;
