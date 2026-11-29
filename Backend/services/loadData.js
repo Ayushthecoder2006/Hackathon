@@ -1,7 +1,7 @@
 const XLSX = require("xlsx");
 const path = require("path");
 const workbook = XLSX.readFile(
-    path.join(__dirname, "../Data/PS04_Before_It_Breaks.xlsx")
+    path.join(__dirname, "../Data", process.env.DATASET_WORKBOOK || "t1.xlsx")
 );
 const components = XLSX.utils.sheet_to_json(workbook.Sheets["Components"]);
 const dependencies = XLSX.utils.sheet_to_json(workbook.Sheets["Dependencies"]);

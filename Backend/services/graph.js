@@ -1,4 +1,4 @@
-const demoData = require("./loadData");
+const demoData = require("./loaddata");
 
 function buildGraph({ components, dependencies, telemetry = [] }) {
     const adj = new Map(components.map(component => [component.component_id, []]));

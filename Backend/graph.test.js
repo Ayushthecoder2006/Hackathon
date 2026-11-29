@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+// These hand-traced expectations belong to the original practice workbook.
+process.env.DATASET_WORKBOOK = "PS04_Before_It_Breaks.xlsx";
 const simulate = require("./services/riskEngine");
 const { changes } = require("./services/loadData");
 
@@ -42,6 +44,7 @@ test("CH003: S002 / Event incompatible → exact match", () => {
 // ---------- STRUCTURAL TESTS (all 36 practice changes) ----------
 
 test("All 36 practice changes: no crash + structural invariants", () => {
+  assert.equal(changes.length, 36);
   for (const ch of changes) {
     const id = ch.component_id;
     const type = ch.change_type;

@@ -17,7 +17,7 @@ Submit one Excel workbook (.xlsx) or one text-based PDF for each system you want
 - Use these exact evidence values: `Confirmed`, `Observed`, `Inferred`.
 - Use one of these change types: `Unavailable`, `API incompatible`, `Schema incompatible`, `Event incompatible`, `Auth incompatible`.
 - Rules rows supply reference text. The application applies its built-in propagation rules.
-- Use text cells for IDs that contain leading zeros. Keep each file under 5 MB and each table at or below 5,000 records.
+- Use text cells for IDs that contain leading zeros. Keep each file under 5 MB and each table at or below 60,000 records.
 
 ## Excel example
 

@@ -4,6 +4,8 @@ const { spawn } = require("node:child_process");
 const { schema, values } = require("./datasetSchema");
 const { validateData } = require("./validateData");
 
+const MAX_TABLE_RECORDS = 60_000;
+
 class ImportError extends Error {}
 
 function parseWorkbook(buffer) {
@@ -12,7 +14,7 @@ function parseWorkbook(buffer) {
     }
 
     try {
-        const workbook = XLSX.read(buffer, { type: "buffer", sheetRows: 5002, dense: true });
+        const workbook = XLSX.read(buffer, { type: "buffer", sheetRows: MAX_TABLE_RECORDS + 2, dense: true });
         return Object.fromEntries(Object.keys(schema)
             .filter(name => workbook.Sheets[name])
             .map(name => [name, XLSX.utils.sheet_to_json(workbook.Sheets[name], {
@@ -96,7 +98,9 @@ function normalizeSheets(sheets) {
         if (missing.length || new Set(header).size !== header.length) {
             throw new ImportError(`${name}: expected unique headers including ${definition.required.join(", ")}`);
         }
-        if (rows.length > 5001) throw new ImportError(`${name}: maximum 5,000 records`);
+        if (rows.length - 1 > MAX_TABLE_RECORDS) {
+            throw new ImportError(`${name}: maximum ${MAX_TABLE_RECORDS.toLocaleString("en-US")} records`);
+        }
 
         data[key] = rows.slice(1).map((row, index) => {
             if (row.slice(header.length).some(cell => String(cell ?? "").trim())) {
