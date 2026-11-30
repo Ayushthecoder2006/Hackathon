@@ -88,12 +88,6 @@ export default function TopologyGraph({ components, dependencies, topology, trac
         return " faded";
     }
 
-    // The layout changes whenever the focus or the selection does, so start from a fresh fit.
-    useEffect(() => {
-        setFactor(1);
-        setPage(0);
-    }, [focus, selected]);
-
     useEffect(() => {
         const surface = viewport.current;
         if (!surface) return;
@@ -131,7 +125,17 @@ export default function TopologyGraph({ components, dependencies, topology, trac
     }, [expanded]);
 
     function changeView(all) {
+        setFactor(1);
+        setPage(0);
         setOverviewFor(all ? selected : null);
+    }
+
+    function changeZoom(direction) {
+        setFactor(currentFactor => {
+            const currentZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, fit * currentFactor));
+            const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, currentZoom * direction));
+            return nextZoom / fit;
+        });
     }
 
     // The cursor "lamp" is driven by CSS variables so moving the mouse never re-renders the graph.
@@ -172,7 +176,7 @@ export default function TopologyGraph({ components, dependencies, topology, trac
                 <span>Page {page + 1} / {pages} · {view.nodes.length} services · {Math.min(800, view.edges.length)} of {view.edges.length} links on page</span>
                 <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
             </div>}
-            <div className="graph-stage" ref={stage} onPointerMove={large ? undefined : moveLamp} onPointerLeave={dimLamp}>
+            <div className="graph-stage" ref={stage} onPointerMove={moveLamp} onPointerLeave={dimLamp}>
                 <div className="stage-grid" aria-hidden="true" />
                 <div className="stage-glow" aria-hidden="true" />
                 <div className="graph-viewport" ref={viewport} tabIndex={0} aria-label="Scrollable graph">
@@ -219,7 +223,7 @@ export default function TopologyGraph({ components, dependencies, topology, trac
                                     onPointerLeave={() => { setHovered(value => value === id ? null : value); tintLamp(null); }}
                                     onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setHovered(id); }}
                                     onBlur={() => setHovered(value => value === id ? null : value)}
-                                    onClick={() => { setHovered(null); select(id); changeView(false); }}>
+                                    onClick={() => { setHovered(null); select(id); }}>
                                     <span>{node.name}</span><small>{id}{risk ? ` · ${risk}` : ""}</small>
                                 </button>;
                             })}
@@ -247,9 +251,9 @@ export default function TopologyGraph({ components, dependencies, topology, trac
                     <small>Low</small><span className="risk-bar"><i /><i /><i /><i /></span><small>Critical</small>
                 </div>}
                 <div className="zoom">
-                    <button type="button" aria-label="Zoom out" disabled={factor <= 0.5} onClick={() => setFactor(value => Math.max(0.5, value / STEP))}>−</button>
+                    <button type="button" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => changeZoom(1 / STEP)}>−</button>
                     <button type="button" aria-label="Fit graph to view" title="Fit to view" onClick={() => setFactor(1)}>{Math.round(zoom * 100)}%</button>
-                    <button type="button" aria-label="Zoom in" disabled={factor >= 3} onClick={() => setFactor(value => Math.min(3, value * STEP))}>+</button>
+                    <button type="button" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(STEP)}>+</button>
                 </div>
             </div>
         </section>

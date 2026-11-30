@@ -236,7 +236,9 @@ select option { background: var(--bg); color: var(--text); }
 .expand-button[aria-pressed="true"] { border-color: rgba(86, 180, 233, .6); background: rgba(86, 180, 233, .14); }
 
 /* ---------- stage: measuring-sheet grid lit by the cursor ---------- */
-.graph-stage { position: relative; flex: 1 1 0; min-height: 0; --mx: -400px; --my: -400px; }
+@property --mx { syntax: "<length>"; inherits: true; initial-value: -400px; }
+@property --my { syntax: "<length>"; inherits: true; initial-value: -400px; }
+.graph-stage { position: relative; flex: 1 1 0; min-height: 0; --mx: -400px; --my: -400px; transition: --mx 120ms ease-out, --my 120ms ease-out; }
 .graph-stage::before {
     content: "";
     position: absolute;

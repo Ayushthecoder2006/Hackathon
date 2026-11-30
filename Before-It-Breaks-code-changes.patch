@@ -1,0 +1,357 @@
+diff --git a/Frontend/src/App.jsx b/Frontend/src/App.jsx
+index c9c86fd..bdd98c4 100644
+--- a/Frontend/src/App.jsx
++++ b/Frontend/src/App.jsx
+@@ -88,25 +88,21 @@ function Report({ node, trace, graph, result, telemetry, topology, select, simul
+     </aside>;
+ }
+ 
+-function ComponentPicker({ components, selected, select }) {
+-    const [query, setQuery] = useState("");
++function ComponentPicker({ components, selected, query, setQuery, select }) {
+     const options = useMemo(() => {
+-        if (components.length <= 200) return components;
+         const term = query.trim().toLowerCase();
+-        const matches = [];
+-        for (const item of components) {
+-            if ((item.component_id + " " + item.name).toLowerCase().includes(term)) matches.push(item);
+-            if (matches.length === 50) break;
+-        }
+-        const chosen = components.find(item => item.component_id === selected);
+-        if (chosen && !matches.includes(chosen)) matches.unshift(chosen);
+-        return matches;
+-    }, [components, selected, query]);
++        if (!term) return components.length <= 200 ? components : components.slice(0, 50);
++        return components.filter(item =>
++            `${item.name} ${item.component_id}`.toLowerCase().includes(term)
++        ).slice(0, 50);
++    }, [components, query]);
+     return <label>Component
+-        {components.length > 200 && <input type="search" aria-label="Filter services by name or ID"
+-            placeholder="Search all services by name or ID" value={query} onChange={event => setQuery(event.target.value)} />}
++        <input type="search" aria-label="Filter services by name or ID"
++            placeholder="Search all services by name or ID" value={query}
++            onChange={event => setQuery(event.target.value)} />
+         <select aria-label="Component" value={selected} onChange={event => select(event.target.value)}>
+             <option value="">Choose or click a service</option>
++            {options.length === 0 && <option disabled>No matching services</option>}
+             {options.map(item => <option key={item.component_id} value={item.component_id}>{item.name} ({item.component_id})</option>)}
+         </select>
+     </label>;
+@@ -114,48 +110,63 @@ function ComponentPicker({ components, selected, select }) {
+ 
+ export default function App() {
+     const fileInput = useRef(null);
++    const graphSection = useRef(null);
+     const completedRuns = useRef(0);
+     const simulationRequest = useRef(null);
+     const [dataset, setDataset] = useState(null);
+     const [selected, setSelected] = useState("");
+-    const [changeType, setChangeType] = useState("Unavailable");
+-    const [busy, setBusy] = useState(true);
++    const [query, setQuery] = useState("");
++    const [changeType, setChangeType] = useState("");
++    const [busy, setBusy] = useState(false);
+     const [simulating, setSimulating] = useState(false);
+     const [error, setError] = useState("");
+     const [result, setResult] = useState(null);
+ 
+-    useEffect(() => {
+-        const controller = new AbortController();
+-        readDataset("", "Demo workbook", controller.signal)
+-            .then(data => { if (!controller.signal.aborted) setDataset(data); })
+-            .catch(error => { if (!controller.signal.aborted) setError(errorMessage(error)); })
+-            .finally(() => { if (!controller.signal.aborted) setBusy(false); });
+-        return () => controller.abort();
+-    }, []);
+-
+     const graph = useMemo(() => new Map(dataset?.components.map(node => [node.component_id, node])), [dataset]);
+     const topology = useMemo(() => dataset && getTopology(dataset.components, dataset.dependencies), [dataset]);
+-    const trace = useMemo(() => topology && getTrace(topology, selected), [topology, selected]);
++    const activeComponentId = result?.component_id || "";
++    const trace = useMemo(() => topology && getTrace(topology, activeComponentId), [topology, activeComponentId]);
+     const risks = useMemo(() => new Map(result?.affected.map(row => [row.componentId, row.risk])), [result]);
+     const evidence = useMemo(() => new Set(result?.affected.flatMap(row => row.evidence)), [result]);
++    const queryMatch = useMemo(() => {
++        const term = query.trim().toLocaleLowerCase();
++        if (!term || !dataset) return { component: null, ambiguous: false };
++        const byId = dataset.components.filter(item => item.component_id.toLocaleLowerCase() === term);
++        const exact = byId.length ? byId : dataset.components.filter(item => item.name.toLocaleLowerCase() === term);
++        return { component: exact.length === 1 ? exact[0] : null, ambiguous: exact.length > 1 };
++    }, [dataset, query]);
++    const canRun = Boolean((selected || queryMatch.component) && changeTypes.includes(changeType));
+ 
+-    function resetSimulation() {
++    useEffect(() => {
++        if (!result?.scrollToGraph) return;
++        const frame = requestAnimationFrame(() => {
++            const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++            graphSection.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
++        });
++        return () => cancelAnimationFrame(frame);
++    }, [result]);
++
++    function cancelSimulation() {
+         simulationRequest.current?.abort();
+         simulationRequest.current = null;
+         setSimulating(false);
+-        setResult(null);
+         setError("");
+     }
+ 
+     function select(id, type = changeType) {
+-        resetSimulation();
++        cancelSimulation();
+         setSelected(id);
++        setQuery(id ? graph.get(id)?.name || id : "");
+         setChangeType(type);
+-        if (id) simulate(id, type);
+     }
+ 
+-    async function load(file) {
+-        resetSimulation();
++    async function load(file = null) {
++        cancelSimulation();
++        setDataset(null);
++        setResult(null);
++        setSelected("");
++        setQuery("");
++        setChangeType("");
+         setBusy(true);
+         try {
+             let basePath = "";
+@@ -168,9 +179,7 @@ export default function App() {
+                 basePath = response.data.basePath;
+             }
+             const data = await readDataset(basePath, file?.name || "Demo workbook");
+-            resetSimulation();
+-            setSelected("");
+-            setDataset(data);
++            setDataset({ ...data, isDemo: !file });
+         } catch (error) {
+             setError(errorMessage(error));
+         } finally {
+@@ -178,21 +187,47 @@ export default function App() {
+         }
+     }
+ 
+-    async function simulate(id, type, openReport = false) {
+-        if (!id || !dataset) return;
++    function updateQuery(value) {
++        cancelSimulation();
++        setQuery(value);
++        setSelected("");
++    }
++
++    function chooseComponent(id) {
++        cancelSimulation();
++        setSelected(id);
++        setQuery(id ? graph.get(id)?.name || id : "");
++    }
++
++    async function runSimulation({ savedChangeId, scrollToGraph = false } = {}) {
++        const id = selected || queryMatch.component?.component_id;
++        if (!id || !graph.has(id)) {
++            setError(queryMatch.ambiguous
++                ? "That service name matches more than one service. Choose one from the list."
++                : "Enter an exact service name or ID, or choose a recommendation.");
++            return;
++        }
++        if (!changeTypes.includes(changeType)) {
++            setError("Choose a change type before running the simulation.");
++            return;
++        }
++        await simulate(id, changeType, { savedChangeId, scrollToGraph });
++    }
++
++    async function simulate(id, type, { savedChangeId, scrollToGraph = false } = {}) {
++        if (!dataset || !graph.has(id) || !changeTypes.includes(type)) return;
+         simulationRequest.current?.abort();
+         const controller = new AbortController();
+         simulationRequest.current = controller;
+         setError("");
+         setSimulating(true);
+         try {
+-            const response = await api.post(`${dataset.basePath}/simulate`, {
+-                component_id: id,
+-                change_type: type
+-            }, { signal: controller.signal });
++            const response = savedChangeId
++                ? await api.get(`${dataset.basePath}/changes/${encodeURIComponent(savedChangeId)}/simulation`, { signal: controller.signal })
++                : await api.post(`${dataset.basePath}/simulate`, { component_id: id, change_type: type }, { signal: controller.signal });
+             if (simulationRequest.current === controller) {
+                 completedRuns.current += 1;
+-                setResult({ ...response.data, runNumber: completedRuns.current, openReport });
++                setResult({ ...response.data, runNumber: completedRuns.current, openReport: true, scrollToGraph });
+             }
+         } catch (error) {
+             if (simulationRequest.current === controller) setError(errorMessage(error));
+@@ -204,13 +239,26 @@ export default function App() {
+         }
+     }
+ 
+-    const shownTelemetry = dataset?.telemetry.filter(row => row.consumer_id === selected || row.provider_id === selected) || [];
++    async function openSavedChange(changeId) {
++        const change = dataset?.changes.find(row => row.change_id === changeId);
++        if (!change || !graph.has(change.component_id) || !changeTypes.includes(change.change_type)) {
++            setError("This saved change is missing valid service or change-type data.");
++            return;
++        }
++        cancelSimulation();
++        setSelected(change.component_id);
++        setQuery(graph.get(change.component_id).name);
++        setChangeType(change.change_type);
++        await simulate(change.component_id, change.change_type, { savedChangeId: change.change_id, scrollToGraph: true });
++    }
++
++    const shownTelemetry = dataset?.telemetry.filter(row => row.consumer_id === activeComponentId || row.provider_id === activeComponentId) || [];
+ 
+     return <main className="workspace">
+         <header className="topbar">
+             <div className="brand"><span className="brand-icon" aria-hidden="true"><i /><i /><i /></span><strong>Before It Breaks</strong></div>
+             <div className="toolbar">
+-                <button type="button" className="secondary-button" disabled={busy} onClick={() => load()}>Load demo</button>
++                <button type="button" className="secondary-button" disabled={busy} onClick={() => load()}>Load demo data</button>
+                 <button type="button" className="primary-button" disabled={busy} onClick={() => fileInput.current.click()}>{busy ? "Loading…" : "↑ Upload dataset"}</button>
+                 <input ref={fileInput} type="file" hidden accept=".xlsx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                     onChange={event => { const file = event.target.files[0]; event.target.value = ""; if (file) load(file); }} />
+@@ -219,36 +267,45 @@ export default function App() {
+         <section className="intro">
+             <div><h1>Impact simulator</h1><p>Trace dependencies and see what a proposed change could affect.</p></div>
+             {dataset && <div className="dataset-summary" aria-live="polite"><strong>{dataset.name}</strong>
++                <small>{dataset.isDemo ? "Demo data" : "Uploaded dataset"}</small>
+                 <span>{dataset.components.length} services <i /> {dataset.dependencies.length} dependencies</span></div>}
+         </section>
+         {error && <p className="alert" role="alert">{error}</p>}
++        {!dataset && !busy && <p className="alert" role="status">Upload a dataset to build its dependency graph, or choose “Load demo data” to explore the sample.</p>}
++        {busy && <p className="secondary" role="status">Reading and validating dataset…</p>}
+         {dataset && <>
+-            <form className="controls" onSubmit={event => { event.preventDefault(); simulate(selected, changeType, true); }}>
+-                <ComponentPicker key={dataset.basePath} components={dataset.components} selected={selected} select={select} />
+-                <label>Change type<select value={changeType} onChange={event => select(selected, event.target.value)}>
+-                    {changeTypes.map(type => <option key={type}>{type}</option>)}
++            <form className="controls" onSubmit={event => { event.preventDefault(); runSimulation(); }}>
++                <ComponentPicker key={dataset.basePath} components={dataset.components} selected={selected} query={query} setQuery={updateQuery} select={chooseComponent} />
++                <label>Change type<select value={changeType} onChange={event => { cancelSimulation(); setChangeType(event.target.value); }}>
++                    <option value="">Choose a change type</option>
++                    {changeTypes.map(type => <option key={type} value={type}>{type}</option>)}
+                 </select></label>
+-                <button className="primary-button run" disabled={!selected || busy || simulating}>{simulating ? "Simulating…" : "Run simulation →"}</button>
+-                {selected && <button className="secondary-button clear" type="button" onClick={() => select("")}>Clear selection</button>}
++                <button className="primary-button run" disabled={!canRun || busy || simulating}>{simulating ? "Simulating…" : "Run simulation →"}</button>
++                {selected && <button className="secondary-button clear" type="button" onClick={() => { cancelSimulation(); setSelected(""); setQuery(""); }}>Clear selection</button>}
+             </form>
++            {query.trim() && !selected && !queryMatch.component && <p className="secondary" role="status">
++                {queryMatch.ambiguous
++                    ? "Several services match this exact name. Choose one from the list."
++                    : "Enter a full service name or ID to run a simulation, or choose a recommendation."}
++            </p>}
++            {simulating && <p className="secondary" role="status">Calculating paths and risk…</p>}
+             {result && <p className="alert" role="status">
+-                Run {result.runNumber} complete · {result.component_id} · {result.change_type} · {result.affected.length.toLocaleString()} affected services.{" "}
++                Run {result.runNumber} complete · {result.change_id ? `${result.change_id} · ` : ""}{result.component_id} · {result.change_type} · {result.affected.length.toLocaleString()} affected services.{" "}
+                 <a className="note-button" href="#risk-paths">View risk paths</a>
+             </p>}
+-            <div className={selected ? "main-grid" : "main-grid graph-only"}>
+-                <TopologyGraph key={dataset.basePath} {...{ components: dataset.components, dependencies: dataset.dependencies, topology, trace, selected, select, risks, evidence }} />
+-                {selected && <Report key={dataset.basePath + ":" + selected} node={graph.get(selected)} {...{ trace, graph, result, telemetry: shownTelemetry, topology, select, simulating }} />}
++            <div id="dependency-graph" ref={graphSection} className={activeComponentId ? "main-grid" : "main-grid graph-only"}>
++                <TopologyGraph key={`graph:${dataset.basePath}:${activeComponentId}`} {...{ components: dataset.components, dependencies: dataset.dependencies, topology, trace, selected: activeComponentId, select, risks, evidence }} />
++                {activeComponentId && <Report key={`report:${dataset.basePath}:${activeComponentId}`} node={graph.get(activeComponentId)} {...{ trace, graph, result, telemetry: shownTelemetry, topology, select, simulating }} />}
+             </div>
+             <details className="dataset-notes"><summary>Dataset notes <span>{dataset.rules.length} rules · {dataset.changes.length} saved changes</span></summary>
+                 <div className="note-columns">
+                     <div><h3>Rules</h3><PagedList className="notes" items={dataset.rules}>{row => <li key={row.rule}><strong>{row.rule}</strong><p>{row.description}</p></li>}</PagedList></div>
+                     <div><h3>Saved changes</h3><PagedList className="notes" items={dataset.changes}>{row => <li key={row.change_id}>
+-                        <button type="button" className="note-button" onClick={() => select(row.component_id, row.change_type)}>{row.change_id} · {row.component_id} · {row.change_type}</button>
++                        <button type="button" className="note-button" onClick={() => openSavedChange(row.change_id)}>{row.change_id} · {row.component_id} · {row.change_type}</button>
+                         {row.description && <p>{row.description}</p>}
+                     </li>}</PagedList></div>
+                 </div>
+             </details>
+         </>}
+-        {!dataset && !busy && <p className="alert">Upload an Excel workbook or structured PDF to begin.</p>}
+     </main>;
+ }
+diff --git a/Frontend/src/TopologyGraph.jsx b/Frontend/src/TopologyGraph.jsx
+index 71031b7..0b8259e 100644
+--- a/Frontend/src/TopologyGraph.jsx
++++ b/Frontend/src/TopologyGraph.jsx
+@@ -88,12 +88,6 @@ export default function TopologyGraph({ components, dependencies, topology, trac
+         return " faded";
+     }
+ 
+-    // The layout changes whenever the focus or the selection does, so start from a fresh fit.
+-    useEffect(() => {
+-        setFactor(1);
+-        setPage(0);
+-    }, [focus, selected]);
+-
+     useEffect(() => {
+         const surface = viewport.current;
+         if (!surface) return;
+@@ -131,9 +125,19 @@ export default function TopologyGraph({ components, dependencies, topology, trac
+     }, [expanded]);
+ 
+     function changeView(all) {
++        setFactor(1);
++        setPage(0);
+         setOverviewFor(all ? selected : null);
+     }
+ 
++    function changeZoom(direction) {
++        setFactor(currentFactor => {
++            const currentZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, fit * currentFactor));
++            const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, currentZoom * direction));
++            return nextZoom / fit;
++        });
++    }
++
+     // The cursor "lamp" is driven by CSS variables so moving the mouse never re-renders the graph.
+     function moveLamp(event) {
+         const surface = stage.current;
+@@ -172,7 +176,7 @@ export default function TopologyGraph({ components, dependencies, topology, trac
+                 <span>Page {page + 1} / {pages} · {view.nodes.length} services · {Math.min(800, view.edges.length)} of {view.edges.length} links on page</span>
+                 <button type="button" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
+             </div>}
+-            <div className="graph-stage" ref={stage} onPointerMove={large ? undefined : moveLamp} onPointerLeave={dimLamp}>
++            <div className="graph-stage" ref={stage} onPointerMove={moveLamp} onPointerLeave={dimLamp}>
+                 <div className="stage-grid" aria-hidden="true" />
+                 <div className="stage-glow" aria-hidden="true" />
+                 <div className="graph-viewport" ref={viewport} tabIndex={0} aria-label="Scrollable graph">
+@@ -219,7 +223,7 @@ export default function TopologyGraph({ components, dependencies, topology, trac
+                                     onPointerLeave={() => { setHovered(value => value === id ? null : value); tintLamp(null); }}
+                                     onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setHovered(id); }}
+                                     onBlur={() => setHovered(value => value === id ? null : value)}
+-                                    onClick={() => { setHovered(null); select(id); changeView(false); }}>
++                                    onClick={() => { setHovered(null); select(id); }}>
+                                     <span>{node.name}</span><small>{id}{risk ? ` · ${risk}` : ""}</small>
+                                 </button>;
+                             })}
+@@ -247,9 +251,9 @@ export default function TopologyGraph({ components, dependencies, topology, trac
+                     <small>Low</small><span className="risk-bar"><i /><i /><i /><i /></span><small>Critical</small>
+                 </div>}
+                 <div className="zoom">
+-                    <button type="button" aria-label="Zoom out" disabled={factor <= 0.5} onClick={() => setFactor(value => Math.max(0.5, value / STEP))}>−</button>
++                    <button type="button" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => changeZoom(1 / STEP)}>−</button>
+                     <button type="button" aria-label="Fit graph to view" title="Fit to view" onClick={() => setFactor(1)}>{Math.round(zoom * 100)}%</button>
+-                    <button type="button" aria-label="Zoom in" disabled={factor >= 3} onClick={() => setFactor(value => Math.min(3, value * STEP))}>+</button>
++                    <button type="button" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom(STEP)}>+</button>
+                 </div>
+             </div>
+         </section>
+diff --git a/Frontend/src/index.css b/Frontend/src/index.css
+index 9967e6c..277e9d8 100644
+--- a/Frontend/src/index.css
++++ b/Frontend/src/index.css
+@@ -236,7 +236,9 @@ select option { background: var(--bg); color: var(--text); }
+ .expand-button[aria-pressed="true"] { border-color: rgba(86, 180, 233, .6); background: rgba(86, 180, 233, .14); }
+ 
+ /* ---------- stage: measuring-sheet grid lit by the cursor ---------- */
+-.graph-stage { position: relative; flex: 1 1 0; min-height: 0; --mx: -400px; --my: -400px; }
++@property --mx { syntax: "<length>"; inherits: true; initial-value: -400px; }
++@property --my { syntax: "<length>"; inherits: true; initial-value: -400px; }
++.graph-stage { position: relative; flex: 1 1 0; min-height: 0; --mx: -400px; --my: -400px; transition: --mx 120ms ease-out, --my 120ms ease-out; }
+ .graph-stage::before {
+     content: "";
+     position: absolute;
