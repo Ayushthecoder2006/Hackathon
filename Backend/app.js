@@ -22,7 +22,17 @@ app.get("/datasets/schema", (req, res) => {
     res.json({ formats: uploadTypes, sheets: schema, allowedValues: values });
 });
 
-app.post("/datasets", express.raw({ type: uploadTypes, limit: "5mb" }), async (req, res) => {
+function readUploadBody(req, res, next) {
+    const chunks = [];
+    req.on("data", chunk => chunks.push(chunk));
+    req.on("end", () => {
+        req.body = Buffer.concat(chunks);
+        next();
+    });
+    req.on("error", next);
+}
+
+app.post("/datasets", readUploadBody, async (req, res) => {
     if (!req.is(uploadTypes)) {
         return res.status(415).json({ msg: "Send an Excel .xlsx workbook or structured PDF as the request body" });
     }
@@ -32,9 +42,6 @@ app.post("/datasets", express.raw({ type: uploadTypes, limit: "5mb" }), async (r
 
     try {
         const { data, counts } = await importDataset(req.body, req.is("application/pdf"));
-        if (datasets.size >= 10) {
-            return res.status(429).json({ msg: "This server has reached its 10-dataset capacity" });
-        }
         const datasetId = randomUUID();
         const basePath = `/datasets/${datasetId}`;
         datasets.set(datasetId, { data, graph: buildGraph(data) });
@@ -126,7 +133,6 @@ app.use((req, res, next) => {
 }, routes);
 
 app.use((error, req, res, next) => {
-    if (error.type === "entity.too.large") return res.status(413).json({ msg: "Uploads must be 5 MB or smaller" });
     if (error.type === "entity.parse.failed") return res.status(400).json({ msg: "Invalid JSON request body" });
     next(error);
 });
